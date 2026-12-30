@@ -1,0 +1,250 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Authenticated user profile with gallery-level delegation permissions.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth unique user ID."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 254,
+          "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$",
+          "description": "Normalized lowercase account email address."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "User display name shown inside the workspace."
+        },
+        "photoUrl": {
+          "type": "string",
+          "maxLength": 1000,
+          "description": "Optional profile avatar HTTPS URL."
+        },
+        "gallerySharedWithEmails": {
+          "type": "array",
+          "description": "Bounded list (max 25) of lowercase emails granted viewer or editor access to the entire gallery."
+        },
+        "galleryEditorEmails": {
+          "type": "array",
+          "description": "Bounded list (max 25) of lowercase emails granted editor access to the entire gallery (subset of gallerySharedWithEmails)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-modified timestamp."
+        }
+      },
+      "required": [
+        "uid",
+        "email",
+        "displayName",
+        "photoUrl",
+        "gallerySharedWithEmails",
+        "galleryEditorEmails",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Collection": {
+      "title": "Collection",
+      "description": "A named media collection with collection-level sharing ACLs.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID."
+        },
+        "ownerEmail": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 254,
+          "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$",
+          "description": "Normalized lowercase owner email."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Display title of the collection."
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 600,
+          "description": "Optional editorial description of the collection."
+        },
+        "coverMediaUrl": {
+          "type": "string",
+          "maxLength": 2000,
+          "description": "Optional HTTPS cover image URL."
+        },
+        "mediaCount": {
+          "type": "integer",
+          "description": "Count of media items contained in the collection."
+        },
+        "sharedWithEmails": {
+          "type": "array",
+          "description": "Bounded list (max 25) of lowercase emails granted viewer or editor access to this collection."
+        },
+        "sharedEditorEmails": {
+          "type": "array",
+          "description": "Bounded list (max 25) of lowercase emails granted editor access to this collection (subset of sharedWithEmails)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-modified timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "ownerEmail",
+        "title",
+        "description",
+        "coverMediaUrl",
+        "mediaCount",
+        "sharedWithEmails",
+        "sharedEditorEmails",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MediaItem": {
+      "title": "MediaItem",
+      "description": "Individual media asset metadata, storage pointer, and engagement counters.",
+      "type": "object",
+      "properties": {
+        "collectionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Parent collection document ID."
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID matching the parent collection."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "Media item title."
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 1000,
+          "description": "Optional editorial caption or provenance note."
+        },
+        "type": {
+          "type": "string",
+          "enum": ["image", "video", "other"],
+          "description": "Normalized media format category."
+        },
+        "storagePath": {
+          "type": "string",
+          "maxLength": 512,
+          "description": "Firebase Storage object path (empty string for external HTTPS imports)."
+        },
+        "storageUrl": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 2000,
+          "pattern": "^https://.+",
+          "description": "HTTPS download or direct external asset URL."
+        },
+        "fileName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255,
+          "description": "Original filename preserved for individual downloads and ZIP archives."
+        },
+        "mimeType": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "MIME type string of the asset."
+        },
+        "fileSizeBytes": {
+          "type": "integer",
+          "description": "File size in bytes (0 if unknown for external HTTPS URLs)."
+        },
+        "viewCount": {
+          "type": "integer",
+          "description": "Cumulative lightbox view count."
+        },
+        "downloadCount": {
+          "type": "integer",
+          "description": "Cumulative individual and ZIP download count."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-modified timestamp."
+        }
+      },
+      "required": [
+        "collectionId",
+        "ownerId",
+        "title",
+        "description",
+        "type",
+        "storagePath",
+        "storageUrl",
+        "fileName",
+        "mimeType",
+        "fileSizeBytes",
+        "viewCount",
+        "downloadCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "User profiles and full-gallery delegation allowlists."
+    },
+    "/collections/{collectionId}": {
+      "schema": { "$ref": "#/entities/Collection" },
+      "description": "Named gallery collections with collection-level sharing ACLs."
+    },
+    "/mediaItems/{mediaItemId}": {
+      "schema": { "$ref": "#/entities/MediaItem" },
+      "description": "Media metadata, storage pointers, and engagement metrics scoped to a collection and owner."
+    }
+  }
+}

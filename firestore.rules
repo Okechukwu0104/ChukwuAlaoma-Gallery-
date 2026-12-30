@@ -1,0 +1,430 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: Default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Global Hardened Helpers
+    // -------------------------------------------------------------------------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email is string
+        && request.auth.token.email.size() >= 3
+        && request.auth.token.email.size() <= 254;
+    }
+
+    function userEmail() {
+      return request.auth.token.email.lower();
+    }
+
+    function isValidEmailString(val) {
+      return val is string
+        && val.size() >= 3
+        && val.size() <= 254
+        && val.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$');
+    }
+
+    function isValidHttpsUrl(val) {
+      return val is string
+        && val.size() >= 8
+        && val.size() <= 2000
+        && val.matches('^https://.+');
+    }
+
+    function isValidOptionalHttpsUrl(val) {
+      return val is string && (val.size() == 0 || isValidHttpsUrl(val));
+    }
+
+    function isValidEmailList(listVal) {
+      return listVal is list
+        && listVal.size() <= 25
+        && (listVal.size() == 0 || isValidEmailString(listVal[0]));
+    }
+
+    // Relational Access Helpers (ordered to short-circuit before DB reads)
+    function hasGalleryView(ownerId) {
+      return isVerifiedUser()
+        && isValidId(ownerId)
+        && exists(/databases/$(database)/documents/users/$(ownerId))
+        && userEmail() in get(/databases/$(database)/documents/users/$(ownerId)).data.gallerySharedWithEmails;
+    }
+
+    function hasGalleryEdit(ownerId) {
+      return isVerifiedUser()
+        && isValidId(ownerId)
+        && exists(/databases/$(database)/documents/users/$(ownerId))
+        && userEmail() in get(/databases/$(database)/documents/users/$(ownerId)).data.galleryEditorEmails;
+    }
+
+    function canViewCollectionData(colData) {
+      return isVerifiedUser() && (
+        colData.ownerId == request.auth.uid
+        || userEmail() in colData.sharedWithEmails
+        || hasGalleryView(colData.ownerId)
+      );
+    }
+
+    function canEditCollectionData(colData) {
+      return isVerifiedUser() && (
+        colData.ownerId == request.auth.uid
+        || userEmail() in colData.sharedEditorEmails
+        || hasGalleryEdit(colData.ownerId)
+      );
+    }
+
+    function canViewCollectionById(collectionId, ownerId) {
+      return isVerifiedUser() && (
+        ownerId == request.auth.uid
+        || hasGalleryView(ownerId)
+        || (
+          isValidId(collectionId)
+          && exists(/databases/$(database)/documents/collections/$(collectionId))
+          && get(/databases/$(database)/documents/collections/$(collectionId)).data.ownerId == ownerId
+          && userEmail() in get(/databases/$(database)/documents/collections/$(collectionId)).data.sharedWithEmails
+        )
+      );
+    }
+
+    function canEditCollectionById(collectionId, ownerId) {
+      return isVerifiedUser() && (
+        ownerId == request.auth.uid
+        || hasGalleryEdit(ownerId)
+        || (
+          isValidId(collectionId)
+          && exists(/databases/$(database)/documents/collections/$(collectionId))
+          && get(/databases/$(database)/documents/collections/$(collectionId)).data.ownerId == ownerId
+          && userEmail() in get(/databases/$(database)/documents/collections/$(collectionId)).data.sharedEditorEmails
+        )
+      );
+    }
+
+    // -------------------------------------------------------------------------
+    // Entity Validation Blueprints (verbatim bounds from firebase-blueprint.json)
+    // -------------------------------------------------------------------------
+    function isValidUser(data) {
+      return data is map
+        && data.keys().hasAll([
+          'uid',
+          'email',
+          'displayName',
+          'photoUrl',
+          'gallerySharedWithEmails',
+          'galleryEditorEmails',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'email',
+          'displayName',
+          'photoUrl',
+          'gallerySharedWithEmails',
+          'galleryEditorEmails',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && isValidEmailString(data.email)
+        && data.email == data.email.lower()
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 100
+        && data.photoUrl is string
+        && data.photoUrl.size() <= 1000
+        && (data.photoUrl.size() == 0 || data.photoUrl.matches('^https://.+'))
+        && isValidEmailList(data.gallerySharedWithEmails)
+        && isValidEmailList(data.galleryEditorEmails)
+        && data.galleryEditorEmails.size() <= data.gallerySharedWithEmails.size()
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCollection(data) {
+      return data is map
+        && data.keys().hasAll([
+          'ownerId',
+          'ownerEmail',
+          'title',
+          'description',
+          'coverMediaUrl',
+          'mediaCount',
+          'sharedWithEmails',
+          'sharedEditorEmails',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'ownerEmail',
+          'title',
+          'description',
+          'coverMediaUrl',
+          'mediaCount',
+          'sharedWithEmails',
+          'sharedEditorEmails',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && isValidEmailString(data.ownerEmail)
+        && data.ownerEmail == data.ownerEmail.lower()
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 120
+        && data.description is string
+        && data.description.size() <= 600
+        && isValidOptionalHttpsUrl(data.coverMediaUrl)
+        && data.mediaCount is int
+        && data.mediaCount >= 0
+        && data.mediaCount <= 100000
+        && isValidEmailList(data.sharedWithEmails)
+        && isValidEmailList(data.sharedEditorEmails)
+        && data.sharedEditorEmails.size() <= data.sharedWithEmails.size()
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMediaItem(data) {
+      return data is map
+        && data.keys().hasAll([
+          'collectionId',
+          'ownerId',
+          'title',
+          'description',
+          'type',
+          'storagePath',
+          'storageUrl',
+          'fileName',
+          'mimeType',
+          'fileSizeBytes',
+          'viewCount',
+          'downloadCount',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'collectionId',
+          'ownerId',
+          'title',
+          'description',
+          'type',
+          'storagePath',
+          'storageUrl',
+          'fileName',
+          'mimeType',
+          'fileSizeBytes',
+          'viewCount',
+          'downloadCount',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.collectionId)
+        && isValidId(data.ownerId)
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 160
+        && data.description is string
+        && data.description.size() <= 1000
+        && data.type in ['image', 'video', 'other']
+        && data.storagePath is string
+        && data.storagePath.size() <= 512
+        && isValidHttpsUrl(data.storageUrl)
+        && data.fileName is string
+        && data.fileName.size() >= 1
+        && data.fileName.size() <= 255
+        && data.mimeType is string
+        && data.mimeType.size() >= 1
+        && data.mimeType.size() <= 128
+        && data.fileSizeBytes is int
+        && data.fileSizeBytes >= 0
+        && data.fileSizeBytes <= 2147483648
+        && data.viewCount is int
+        && data.viewCount >= 0
+        && data.downloadCount is int
+        && data.downloadCount >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // /users/{userId}
+    // -------------------------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isVerifiedUser()
+        && isValidId(userId)
+        && (
+          request.auth.uid == userId
+          || userEmail() in existing().gallerySharedWithEmails
+        );
+
+      allow list: if isVerifiedUser()
+        && (
+          existing().uid == request.auth.uid
+          || userEmail() in existing().gallerySharedWithEmails
+        );
+
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUser(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().email == userEmail()
+        && incoming().gallerySharedWithEmails.size() == 0
+        && incoming().galleryEditorEmails.size() == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUser(incoming())
+        && request.auth.uid == userId
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['gallerySharedWithEmails', 'galleryEditorEmails', 'updatedAt'])
+        );
+
+      allow delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // /collections/{collectionId}
+    // -------------------------------------------------------------------------
+    match /collections/{collectionId} {
+      allow get: if isVerifiedUser()
+        && isValidId(collectionId)
+        && canViewCollectionData(existing());
+
+      allow list: if isVerifiedUser()
+        && (
+          existing().ownerId == request.auth.uid
+          || userEmail() in existing().sharedWithEmails
+          || hasGalleryView(existing().ownerId)
+        );
+
+      allow create: if isVerifiedUser()
+        && isValidId(collectionId)
+        && isValidCollection(incoming())
+        && incoming().mediaCount == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (
+            incoming().ownerId == request.auth.uid
+            && incoming().ownerEmail == userEmail()
+          )
+          || (
+            hasGalleryEdit(incoming().ownerId)
+            && incoming().ownerEmail == get(/databases/$(database)/documents/users/$(incoming().ownerId)).data.email
+            && incoming().sharedWithEmails.size() == 0
+            && incoming().sharedEditorEmails.size() == 0
+          )
+        );
+
+      allow update: if isVerifiedUser()
+        && isValidId(collectionId)
+        && isValidCollection(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().ownerEmail == existing().ownerEmail
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Owner updates sharing allowlists
+          (
+            existing().ownerId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['sharedWithEmails', 'sharedEditorEmails', 'updatedAt'])
+          )
+          // Action: Owner or authorized Editor updates collection details / cover / count
+          || (
+            canEditCollectionData(existing())
+            && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'coverMediaUrl', 'mediaCount', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(collectionId)
+        && (
+          existing().ownerId == request.auth.uid
+          || hasGalleryEdit(existing().ownerId)
+        );
+    }
+
+    // -------------------------------------------------------------------------
+    // /mediaItems/{mediaItemId}
+    // -------------------------------------------------------------------------
+    match /mediaItems/{mediaItemId} {
+      allow get: if isVerifiedUser()
+        && isValidId(mediaItemId)
+        && canViewCollectionById(existing().collectionId, existing().ownerId);
+
+      allow list: if isVerifiedUser()
+        && canViewCollectionById(existing().collectionId, existing().ownerId);
+
+      allow create: if isVerifiedUser()
+        && isValidId(mediaItemId)
+        && isValidMediaItem(incoming())
+        && incoming().viewCount == 0
+        && incoming().downloadCount == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/collections/$(incoming().collectionId))
+        && canEditCollectionData(get(/databases/$(database)/documents/collections/$(incoming().collectionId)).data)
+        && incoming().ownerId == get(/databases/$(database)/documents/collections/$(incoming().collectionId)).data.ownerId;
+
+      allow update: if isVerifiedUser()
+        && isValidId(mediaItemId)
+        && isValidMediaItem(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().collectionId == existing().collectionId
+        && incoming().createdAt == existing().createdAt
+        && (
+          // Action: Owner or Editor edits title or description
+          (
+            canEditCollectionById(existing().collectionId, existing().ownerId)
+            && incoming().updatedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'updatedAt'])
+          )
+          // Action: Authorized Viewer or Editor increments viewCount strictly by +1
+          || (
+            canViewCollectionById(existing().collectionId, existing().ownerId)
+            && incoming().viewCount == existing().viewCount + 1
+            && incoming().diff(existing()).affectedKeys().hasOnly(['viewCount'])
+          )
+          // Action: Authorized Viewer or Editor increments downloadCount strictly by +1
+          || (
+            canViewCollectionById(existing().collectionId, existing().ownerId)
+            && incoming().downloadCount == existing().downloadCount + 1
+            && incoming().diff(existing()).affectedKeys().hasOnly(['downloadCount'])
+          )
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(mediaItemId)
+        && canEditCollectionById(existing().collectionId, existing().ownerId);
+    }
+  }
+}

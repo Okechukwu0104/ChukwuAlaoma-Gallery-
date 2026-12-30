@@ -1,0 +1,6 @@
+{
+  "name": "ChukwuAlaoma Gallery",
+  "description": "A multi-user luxury editorial media gallery for curating images, videos, and digital files into shared collections with live analytics and ZIP export.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
